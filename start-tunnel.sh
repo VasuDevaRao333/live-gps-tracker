@@ -42,7 +42,13 @@ command -v npm >/dev/null 2>&1 || {
 }
 command -v cloudflared >/dev/null 2>&1 || {
   fail "cloudflared is not installed or is not in PATH."
-  printf "Install guide: ${CYAN}https://github.com/cloudflare/cloudflared/releases${RESET}\n"
+  printf "\nInstall on Debian / Ubuntu (APT):\n"
+  printf "  ${CYAN}sudo mkdir -p --mode=0755 /usr/share/keyrings${RESET}\n"
+  printf "  ${CYAN}curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null${RESET}\n"
+  printf "  ${CYAN}echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | sudo tee /etc/apt/sources.list.d/cloudflared.list${RESET}\n"
+  printf "  ${CYAN}sudo apt-get update && sudo apt-get install -y cloudflared${RESET}\n\n"
+  printf "Install on macOS (Homebrew): ${CYAN}brew install cloudflared${RESET}\n"
+  printf "Other platforms & binaries: ${CYAN}https://developers.cloudflare.com/tunnel/downloads/${RESET}\n\n"
   exit 1
 }
 
@@ -66,7 +72,6 @@ kill_process_tree() {
   local pid="$1"
   [[ -z "$pid" ]] && return 0
   if kill -0 "$pid" 2>/dev/null; then
-    # Kill child processes first if pgrep is available.
     if command -v pgrep >/dev/null 2>&1; then
       local children
       children="$(pgrep -P "$pid" 2>/dev/null || true)"
@@ -103,7 +108,6 @@ is_backend_ready() {
     curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1
     return $?
   fi
-  # Fallback TCP check if curl is not installed.
   (echo >"/dev/tcp/127.0.0.1/${PORT}") >/dev/null 2>&1
 }
 
