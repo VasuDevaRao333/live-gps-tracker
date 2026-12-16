@@ -42,7 +42,7 @@ command -v npm >/dev/null 2>&1 || {
 }
 command -v cloudflared >/dev/null 2>&1 || {
   fail "cloudflared is not installed or is not in PATH."
-  printf "Install guide: ${CYAN}https://github.com/cloudflare/cloudflared/releases/download/2026.12.1/cloudflared-linux-arm64/${RESET}\n"
+  printf "Install guide: ${CYAN}https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb/${RESET}\n"
   exit 1
 }
 
