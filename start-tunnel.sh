@@ -42,7 +42,7 @@ command -v npm >/dev/null 2>&1 || {
 }
 command -v cloudflared >/dev/null 2>&1 || {
   fail "cloudflared is not installed or is not in PATH."
-  printf "Install guide: ${CYAN}https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb/${RESET}\n"
+  printf "Install guide: ${CYAN}https://github.com/cloudflare/cloudflared/releases${RESET}\n"
   exit 1
 }
 
@@ -54,12 +54,42 @@ fi
 PORT="${PORT:-3000}"
 SERVER_LOG="${ROOT_DIR}/server-output.log"
 TUNNEL_LOG="${ROOT_DIR}/cloudflared-output.log"
+: >"$SERVER_LOG"
+: >"$TUNNEL_LOG"
+
+CLEANED_UP=0
+SERVER_PID=""
+TUNNEL_PID=""
+TAIL_PID=""
+
+kill_process_tree() {
+  local pid="$1"
+  [[ -z "$pid" ]] && return 0
+  if kill -0 "$pid" 2>/dev/null; then
+    # Kill child processes first if pgrep is available.
+    if command -v pgrep >/dev/null 2>&1; then
+      local children
+      children="$(pgrep -P "$pid" 2>/dev/null || true)"
+      for child in $children; do
+        kill "$child" 2>/dev/null || true
+      done
+    fi
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+}
 
 cleanup() {
+  if [[ "$CLEANED_UP" -eq 1 ]]; then
+    return 0
+  fi
+  CLEANED_UP=1
+
   printf "\n"
   warn "Stopping local server and Cloudflare tunnel..."
-  [[ -n "${TUNNEL_PID:-}" ]] && kill "$TUNNEL_PID" 2>/dev/null || true
-  [[ -n "${SERVER_PID:-}" ]] && kill "$SERVER_PID" 2>/dev/null || true
+  kill_process_tree "${TAIL_PID:-}"
+  kill_process_tree "${TUNNEL_PID:-}"
+  kill_process_tree "${SERVER_PID:-}"
   success "All processes stopped."
 }
 trap cleanup EXIT INT TERM
@@ -68,10 +98,19 @@ info "Starting backend on port ${PORT}..."
 PORT="$PORT" npm start >"$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 
+is_backend_ready() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1
+    return $?
+  fi
+  # Fallback TCP check if curl is not installed.
+  (echo >"/dev/tcp/127.0.0.1/${PORT}") >/dev/null 2>&1
+}
+
 # Wait until the local API is ready before opening the tunnel.
 READY=0
 for _ in {1..30}; do
-  if command -v curl >/dev/null 2>&1 && curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
+  if is_backend_ready; then
     READY=1
     break
   fi
@@ -100,7 +139,9 @@ for _ in {1..45}; do
   if [[ -f "$TUNNEL_LOG" ]]; then
     TUNNEL_URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com' "$TUNNEL_LOG" | head -n 1 || true)"
   fi
-  if [[ -n "$TUNNEL_URL" ]]; then break; fi
+  if [[ -n "$TUNNEL_URL" ]]; then
+    break
+  fi
   if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
     fail "cloudflared exited. See cloudflared-output.log"
     tail -n 40 "$TUNNEL_LOG" || true
@@ -125,4 +166,3 @@ printf "\n${YELLOW}Press Ctrl+C to stop the server and tunnel.${RESET}\n\n"
 tail -n 0 -F "$TUNNEL_LOG" &
 TAIL_PID=$!
 wait "$TUNNEL_PID" || true
-kill "$TAIL_PID" 2>/dev/null || true
